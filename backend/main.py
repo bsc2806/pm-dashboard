@@ -8,6 +8,7 @@ from routes.teams import router as teams_router
 from routes.agents import router as agents_router
 from routes.tasks import router as tasks_router
 from routes.execute import router as execute_router
+from routes.files import router as files_router
 
 load_dotenv()
 
@@ -31,6 +32,7 @@ app.include_router(teams_router)
 app.include_router(agents_router)
 app.include_router(tasks_router)
 app.include_router(execute_router)
+app.include_router(files_router)
 
 
 @app.get("/")

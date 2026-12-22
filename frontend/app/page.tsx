@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
-  API, Team, Agent, Task, Conversation,
+  API, Team, Agent, Task, Conversation, AgentFile, ViewType,
   COLUMNS, PRIORITY_CONFIG, AI_MODELS,
   TaskStatus, Priority,
 } from "./lib/api";
@@ -17,10 +17,10 @@ function formatTime(iso: string) {
 }
 
 // ── 모달 베이스 ───────────────────────────────────────────────────────
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-lg shadow-2xl">
+      <div className={`bg-gray-900 border border-gray-700 rounded-2xl w-full shadow-2xl ${wide ? "max-w-2xl" : "max-w-lg"}`}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
           <h2 className="text-base font-semibold text-white">{title}</h2>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-200 text-xl leading-none">×</button>
@@ -36,7 +36,6 @@ function TeamModal({ team, onClose, onSaved }: { team?: Team; onClose: () => voi
   const [name, setName] = useState(team?.name ?? "");
   const [desc, setDesc] = useState(team?.description ?? "");
   const [color, setColor] = useState(team?.color ?? "#6366f1");
-
   const COLORS = ["#6366f1","#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#ec4899","#14b8a6"];
 
   const save = async () => {
@@ -44,8 +43,7 @@ function TeamModal({ team, onClose, onSaved }: { team?: Team; onClose: () => voi
     const method = team ? "PATCH" : "POST";
     const url = team ? `${API}/api/teams/${team.id}` : `${API}/api/teams`;
     await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, description: desc, color }) });
-    onSaved();
-    onClose();
+    onSaved(); onClose();
   };
 
   return (
@@ -71,8 +69,7 @@ function TeamModal({ team, onClose, onSaved }: { team?: Team; onClose: () => voi
             ))}
           </div>
         </div>
-        <button onClick={save}
-          className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg py-2 text-sm font-medium transition">
+        <button onClick={save} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg py-2 text-sm font-medium transition">
           {team ? "저장" : "생성"}
         </button>
       </div>
@@ -90,8 +87,18 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
   const [skillInput, setSkillInput] = useState("");
   const [skills, setSkills] = useState<string[]>(agent?.skills ?? []);
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
+  const [savedId, setSavedId] = useState<number | null>(agent?.id ?? null);
+  const [files, setFiles] = useState<AgentFile[]>([]);
+  const [uploading, setUploading] = useState(false);
 
   const AVATARS = ["🤖","👨‍💻","👩‍💻","🎨","🔍","📊","📝","⚡","🛠️","🧠","🎯","🚀"];
+
+  const fetchFiles = useCallback(async (id: number) => {
+    const res = await fetch(`${API}/api/agents/${id}/files`);
+    if (res.ok) setFiles(await res.json());
+  }, []);
+
+  useEffect(() => { if (savedId) fetchFiles(savedId); }, [savedId, fetchFiles]);
 
   const addSkill = () => {
     const s = skillInput.trim();
@@ -103,17 +110,40 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
     if (!name.trim() || !role.trim()) return;
     const method = agent ? "PATCH" : "POST";
     const url = agent ? `${API}/api/agents/${agent.id}` : `${API}/api/agents`;
-    await fetch(url, {
+    const res = await fetch(url, {
       method, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, avatar, team_id: teamId ? parseInt(teamId) : null, role, ai_model: aiModel, skills, instructions }),
     });
-    onSaved();
-    onClose();
+    if (res.ok) {
+      const data = await res.json();
+      setSavedId(data.id);
+      onSaved();
+    }
+  };
+
+  const uploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!savedId) { alert("먼저 에이전트를 저장해주세요."); return; }
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    const form = new FormData();
+    form.append("file", file);
+    await fetch(`${API}/api/agents/${savedId}/files`, { method: "POST", body: form });
+    await fetchFiles(savedId);
+    setUploading(false);
+    e.target.value = "";
+  };
+
+  const deleteFile = async (filename: string) => {
+    if (!savedId) return;
+    await fetch(`${API}/api/agents/${savedId}/files/${filename}`, { method: "DELETE" });
+    fetchFiles(savedId);
   };
 
   return (
-    <Modal title={agent ? "에이전트 수정" : "새 에이전트 고용"} onClose={onClose}>
-      <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+    <Modal title={agent ? "에이전트 수정" : "새 에이전트 고용"} onClose={onClose} wide>
+      <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+        {/* 아바타 */}
         <div>
           <label className="text-xs text-gray-400 mb-2 block">아바타</label>
           <div className="flex gap-2 flex-wrap">
@@ -125,6 +155,7 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
             ))}
           </div>
         </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs text-gray-400 mb-1 block">이름</label>
@@ -137,6 +168,7 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
           </div>
         </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs text-gray-400 mb-1 block">소속 팀</label>
@@ -154,12 +186,13 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
             </select>
           </div>
         </div>
+
+        {/* 스킬 */}
         <div>
           <label className="text-xs text-gray-400 mb-1 block">스킬</label>
           <div className="flex gap-2 mb-2">
             <input value={skillInput} onChange={e => setSkillInput(e.target.value)}
-              onKeyDown={e => e.key === "Enter" && addSkill()}
-              placeholder="스킬 입력 후 Enter"
+              onKeyDown={e => e.key === "Enter" && addSkill()} placeholder="스킬 입력 후 Enter"
               className="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-indigo-500" />
             <button onClick={addSkill} className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm transition">추가</button>
           </div>
@@ -167,21 +200,55 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
             {skills.map(s => (
               <span key={s} className="flex items-center gap-1 bg-indigo-900/50 text-indigo-300 border border-indigo-700/50 text-xs px-2 py-0.5 rounded-full">
                 {s}
-                <button onClick={() => setSkills(skills.filter(x => x !== s))} className="hover:text-red-400 leading-none">×</button>
+                <button onClick={() => setSkills(skills.filter(x => x !== s))} className="hover:text-red-400">×</button>
               </span>
             ))}
           </div>
         </div>
+
+        {/* 지침 */}
         <div>
           <label className="text-xs text-gray-400 mb-1 block">시스템 지침 / 성격</label>
           <textarea value={instructions} onChange={e => setInstructions(e.target.value)} rows={4}
             placeholder="이 에이전트의 행동 방식, 말투, 전문성 등을 자유롭게 작성하세요."
             className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500 resize-none" />
         </div>
+
+        {/* 저장 버튼 */}
         <button onClick={save}
           className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg py-2 text-sm font-medium transition">
-          {agent ? "저장" : "고용"}
+          {agent ? "저장" : (savedId ? "저장됨 ✓" : "고용")}
         </button>
+
+        {/* 파일 첨부 (저장 후 활성화) */}
+        <div className={`border-t border-gray-800 pt-4 ${!savedId ? "opacity-40 pointer-events-none" : ""}`}>
+          <div className="flex items-center justify-between mb-2">
+            <label className="text-xs text-gray-400 font-semibold">첨부 파일 {!savedId && <span className="text-gray-600">(먼저 저장 필요)</span>}</label>
+            <label className={`text-xs px-3 py-1.5 rounded-lg cursor-pointer transition font-medium
+              ${uploading ? "bg-gray-700 text-gray-500" : "bg-gray-700 hover:bg-gray-600 text-gray-200"}`}>
+              {uploading ? "업로드 중..." : "+ 파일 추가"}
+              <input type="file" className="hidden" onChange={uploadFile} disabled={uploading} />
+            </label>
+          </div>
+          {files.length === 0 ? (
+            <div className="text-xs text-gray-600 py-3 text-center border border-dashed border-gray-700 rounded-lg">
+              첨부된 파일이 없습니다
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {files.map(f => (
+                <div key={f.filename} className="flex items-center gap-2 bg-gray-800 rounded-lg px-3 py-2">
+                  <span className="text-sm">📄</span>
+                  <span className="text-xs text-gray-300 flex-1 truncate">{f.filename}</span>
+                  <span className="text-xs text-gray-600 font-mono">{f.size_display}</span>
+                  <a href={`${API}/api/agents/${savedId}/files/${f.filename}/download`}
+                    className="text-xs text-gray-500 hover:text-gray-200 transition" title="다운로드">↓</a>
+                  <button onClick={() => deleteFile(f.filename)} className="text-xs text-gray-600 hover:text-red-400 transition">×</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   );
@@ -213,8 +280,7 @@ function TaskModal({ task, teams, agents, defaultStatus, onClose, onSaved }: {
         priority, status,
       }),
     });
-    onSaved();
-    onClose();
+    onSaved(); onClose();
   };
 
   return (
@@ -273,8 +339,7 @@ function TaskModal({ task, teams, agents, defaultStatus, onClose, onSaved }: {
             </div>
           )}
         </div>
-        <button onClick={save}
-          className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg py-2 text-sm font-medium transition">
+        <button onClick={save} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg py-2 text-sm font-medium transition">
           {task ? "저장" : "생성"}
         </button>
       </div>
@@ -282,7 +347,7 @@ function TaskModal({ task, teams, agents, defaultStatus, onClose, onSaved }: {
   );
 }
 
-// ── 태스크 상세 (대화 포함) ───────────────────────────────────────────
+// ── 태스크 상세 (대화) ────────────────────────────────────────────────
 function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: () => void; onUpdated: () => void }) {
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [message, setMessage] = useState("");
@@ -303,30 +368,21 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message }),
       });
-      if (!res.ok) {
-        const err = await res.json();
-        alert(err.detail ?? "실행 실패");
-        return;
-      }
-      setMessage("");
-      await fetchConvs();
-      onUpdated();
-    } finally {
-      setLoading(false);
-    }
+      if (!res.ok) { alert((await res.json()).detail ?? "실행 실패"); return; }
+      setMessage(""); await fetchConvs(); onUpdated();
+    } finally { setLoading(false); }
   };
 
   const approve = async () => {
     if (!confirm("최종 승인하고 완료 처리할까요?")) return;
     await fetch(`${API}/api/tasks/${task.id}/approve`, { method: "POST" });
-    onUpdated();
-    onClose();
+    onUpdated(); onClose();
   };
 
-  const moveStatus = async (status: TaskStatus) => {
+  const moveStatus = async (s: TaskStatus) => {
     await fetch(`${API}/api/tasks/${task.id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status: s }),
     });
     onUpdated();
   };
@@ -336,20 +392,16 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[90vh]">
-        {/* 헤더 */}
         <div className="flex items-start gap-3 px-6 py-4 border-b border-gray-800">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1 flex-wrap">
               <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${priConf.color}`}>{priConf.label}</span>
               {task.team_name && (
-                <span className="text-xs px-2 py-0.5 rounded-full font-medium text-white"
-                  style={{ background: task.team_color ?? "#6366f1" }}>
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium text-white" style={{ background: task.team_color ?? "#6366f1" }}>
                   {task.team_name}
                 </span>
               )}
-              {task.agent_name && (
-                <span className="text-xs text-gray-400">{task.agent_avatar} {task.agent_name}</span>
-              )}
+              {task.agent_name && <span className="text-xs text-gray-400">{task.agent_avatar} {task.agent_name}</span>}
             </div>
             <div className="text-base font-semibold text-white">{task.title}</div>
             {task.description && <div className="text-sm text-gray-400 mt-1">{task.description}</div>}
@@ -357,14 +409,11 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
           <button onClick={onClose} className="text-gray-500 hover:text-gray-200 text-xl flex-shrink-0">×</button>
         </div>
 
-        {/* 상태 이동 */}
         <div className="flex gap-2 px-6 py-3 border-b border-gray-800 overflow-x-auto">
           {COLUMNS.map(col => (
             <button key={col.key} onClick={() => moveStatus(col.key)}
               className={`text-xs px-3 py-1.5 rounded-lg font-medium transition flex-shrink-0
-                ${task.status === col.key
-                  ? "bg-indigo-600 text-white"
-                  : "bg-gray-800 text-gray-400 hover:bg-gray-700"}`}>
+                ${task.status === col.key ? "bg-indigo-600 text-white" : "bg-gray-800 text-gray-400 hover:bg-gray-700"}`}>
               {col.label}
             </button>
           ))}
@@ -376,7 +425,6 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
           )}
         </div>
 
-        {/* 대화 */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {convs.length === 0 && (
             <div className="text-center py-8 text-gray-600 text-sm">에이전트에게 작업을 지시해보세요</div>
@@ -388,9 +436,7 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
                 {conv.role === "user" ? "나" : task.agent_avatar ?? "🤖"}
               </div>
               <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm
-                ${conv.role === "user"
-                  ? "bg-indigo-900/60 border border-indigo-700/40 rounded-tr-sm"
-                  : "bg-gray-800 border border-gray-700 rounded-tl-sm"}`}>
+                ${conv.role === "user" ? "bg-indigo-900/60 border border-indigo-700/40 rounded-tr-sm" : "bg-gray-800 border border-gray-700 rounded-tl-sm"}`}>
                 <div className="text-xs mb-1 text-gray-500">
                   {conv.role === "user" ? "나" : `${task.agent_name ?? "에이전트"}${conv.ai_model ? ` · ${conv.ai_model}` : ""}`}
                   {" · "}{formatTime(conv.created_at)}
@@ -401,14 +447,12 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
           ))}
         </div>
 
-        {/* 입력 */}
         <div className="flex-shrink-0 px-6 py-4 border-t border-gray-800">
           {task.agent_id ? (
             <div className="flex gap-3">
               <textarea value={message} onChange={e => setMessage(e.target.value)}
                 onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) execute(); }}
-                placeholder={`${task.agent_name ?? "에이전트"}에게 지시사항 입력... (⌘+Enter 전송)`}
-                rows={2}
+                placeholder={`${task.agent_name ?? "에이전트"}에게 지시사항 입력... (⌘+Enter 전송)`} rows={2}
                 className="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 resize-none" />
               <button onClick={execute} disabled={loading}
                 className="flex-shrink-0 px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-xl text-sm font-medium transition">
@@ -430,12 +474,9 @@ function TaskCard({ task, onClick, onEdit, onDelete }: {
 }) {
   const priConf = PRIORITY_CONFIG[task.priority];
   return (
-    <div onClick={onClick}
-      className="group bg-gray-900 border border-gray-700/60 rounded-xl p-3.5 cursor-pointer hover:border-gray-500 transition-colors">
+    <div onClick={onClick} className="group bg-gray-900 border border-gray-700/60 rounded-xl p-3.5 cursor-pointer hover:border-gray-500 transition-colors">
       <div className="flex items-start justify-between gap-2 mb-2">
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${priConf.color}`}>
-          {priConf.label}
-        </span>
+        <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${priConf.color}`}>{priConf.label}</span>
         <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={e => e.stopPropagation()}>
           <button onClick={onEdit} className="text-xs text-gray-500 hover:text-gray-200 px-1.5 py-0.5 rounded hover:bg-gray-700 transition">수정</button>
           <button onClick={onDelete} className="text-xs text-gray-500 hover:text-red-400 px-1.5 py-0.5 rounded hover:bg-gray-800 transition">삭제</button>
@@ -450,69 +491,373 @@ function TaskCard({ task, onClick, onEdit, onDelete }: {
             {task.team_name}
           </span>
         )}
-        {task.agent_name && (
-          <span className="text-xs text-gray-500">{task.agent_avatar} {task.agent_name}</span>
-        )}
-        {task.conversation_count > 0 && (
-          <span className="ml-auto text-xs text-gray-600">💬 {task.conversation_count}</span>
-        )}
+        {task.agent_name && <span className="text-xs text-gray-500">{task.agent_avatar} {task.agent_name}</span>}
+        {task.conversation_count > 0 && <span className="ml-auto text-xs text-gray-600">💬 {task.conversation_count}</span>}
       </div>
     </div>
   );
 }
 
-// ── 칸반 컬럼 ─────────────────────────────────────────────────────────
-function KanbanColumn({ status, label, color, tasks, onAddTask, onTaskClick, onTaskEdit, onTaskDelete }: {
-  status: TaskStatus; label: string; color: string; tasks: Task[];
-  onAddTask: () => void; onTaskClick: (t: Task) => void; onTaskEdit: (t: Task) => void; onTaskDelete: (id: number) => void;
+// ── 칸반 뷰 ──────────────────────────────────────────────────────────
+function KanbanView({ tasks, teams, agents, onRefresh }: {
+  tasks: Task[]; teams: Team[]; agents: Agent[]; onRefresh: () => void;
 }) {
+  const [taskModal, setTaskModal] = useState<{ open: boolean; task?: Task; defaultStatus?: TaskStatus }>({ open: false });
+  const [detailTask, setDetailTask] = useState<Task | null>(null);
+
+  const deleteTask = async (id: number) => {
+    if (!confirm("태스크를 삭제할까요?")) return;
+    await fetch(`${API}/api/tasks/${id}`, { method: "DELETE" });
+    onRefresh();
+  };
+
+  const refreshDetail = async () => {
+    if (!detailTask) return;
+    const res = await fetch(`${API}/api/tasks/${detailTask.id}`);
+    if (res.ok) setDetailTask(await res.json());
+    onRefresh();
+  };
+
   return (
-    <div className="flex flex-col min-w-72 w-72 flex-shrink-0">
-      <div className={`flex items-center justify-between mb-3 pb-2 border-b-2 ${color}`}>
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-gray-200">{label}</span>
-          <span className="text-xs bg-gray-800 text-gray-400 px-1.5 py-0.5 rounded-full">{tasks.length}</span>
+    <>
+      <div className="flex-shrink-0 px-6 py-4 border-b border-gray-800 flex items-center justify-between">
+        <div>
+          <h1 className="text-base font-bold text-white">칸반 보드</h1>
+          <p className="text-xs text-gray-600 mt-0.5">전체 태스크 {tasks.length}개</p>
         </div>
-        <button onClick={onAddTask} className="text-gray-500 hover:text-gray-200 text-lg leading-none transition">+</button>
+        <button onClick={() => setTaskModal({ open: true })}
+          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition">
+          + 새 태스크
+        </button>
       </div>
-      <div className="space-y-2.5">
-        {tasks.map(t => (
-          <TaskCard key={t.id} task={t}
-            onClick={() => onTaskClick(t)}
-            onEdit={() => onTaskEdit(t)}
-            onDelete={() => onTaskDelete(t.id)} />
-        ))}
+      <div className="flex-1 overflow-x-auto p-6">
+        <div className="flex gap-5 min-h-full">
+          {COLUMNS.map(col => (
+            <div key={col.key} className="flex flex-col min-w-72 w-72 flex-shrink-0">
+              <div className={`flex items-center justify-between mb-3 pb-2 border-b-2 ${col.color}`}>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-gray-200">{col.label}</span>
+                  <span className="text-xs bg-gray-800 text-gray-400 px-1.5 py-0.5 rounded-full">
+                    {tasks.filter(t => t.status === col.key).length}
+                  </span>
+                </div>
+                <button onClick={() => setTaskModal({ open: true, defaultStatus: col.key })}
+                  className="text-gray-500 hover:text-gray-200 text-lg leading-none transition">+</button>
+              </div>
+              <div className="space-y-2.5">
+                {tasks.filter(t => t.status === col.key).map(t => (
+                  <TaskCard key={t.id} task={t}
+                    onClick={() => setDetailTask(t)}
+                    onEdit={() => setTaskModal({ open: true, task: t })}
+                    onDelete={() => deleteTask(t.id)} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+
+      {taskModal.open && (
+        <TaskModal task={taskModal.task} teams={teams} agents={agents} defaultStatus={taskModal.defaultStatus}
+          onClose={() => setTaskModal({ open: false })} onSaved={onRefresh} />
+      )}
+      {detailTask && (
+        <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onUpdated={refreshDetail} />
+      )}
+    </>
+  );
+}
+
+// ── 팀 상세 뷰 ────────────────────────────────────────────────────────
+function TeamDetailView({ team, agents, tasks, onEditTeam, onEditAgent, onRefresh }: {
+  team: Team; agents: Agent[]; tasks: Task[];
+  onEditTeam: () => void; onEditAgent: (a: Agent) => void; onRefresh: () => void;
+}) {
+  const [detailTask, setDetailTask] = useState<Task | null>(null);
+  const [taskModal, setTaskModal] = useState<{ open: boolean; task?: Task }>({ open: false });
+  const teamAgents = agents.filter(a => a.team_id === team.id);
+  const teamTasks = tasks.filter(t => t.team_id === team.id);
+
+  const refreshDetail = async () => {
+    if (!detailTask) return;
+    const res = await fetch(`${API}/api/tasks/${detailTask.id}`);
+    if (res.ok) setDetailTask(await res.json());
+    onRefresh();
+  };
+
+  return (
+    <>
+      <div className="flex-shrink-0 px-6 py-4 border-b border-gray-800 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <span className="w-4 h-4 rounded-full" style={{ background: team.color }} />
+          <div>
+            <h1 className="text-base font-bold text-white">{team.name}</h1>
+            {team.description && <p className="text-xs text-gray-500 mt-0.5">{team.description}</p>}
+          </div>
+        </div>
+        <button onClick={onEditTeam} className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition">
+          팀 수정
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {/* 팀원 */}
+        <div>
+          <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest mb-3">
+            팀원 {teamAgents.length}명
+          </div>
+          {teamAgents.length === 0 ? (
+            <div className="text-sm text-gray-700 py-4 text-center border border-dashed border-gray-800 rounded-xl">
+              배정된 에이전트가 없습니다
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              {teamAgents.map(agent => (
+                <button key={agent.id} onClick={() => onEditAgent(agent)}
+                  className="text-left bg-gray-900 border border-gray-700/60 rounded-xl p-4 hover:border-gray-500 transition group">
+                  <div className="flex items-center gap-3 mb-2">
+                    <span className="text-2xl">{agent.avatar}</span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white truncate">{agent.name}</div>
+                      <div className="text-xs text-gray-500 truncate">{agent.role}</div>
+                    </div>
+                  </div>
+                  <div className="text-xs text-gray-600 mb-2">{agent.ai_model}</div>
+                  {agent.skills.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {agent.skills.slice(0, 3).map(s => (
+                        <span key={s} className="text-xs bg-indigo-900/40 text-indigo-400 border border-indigo-700/40 px-1.5 py-0.5 rounded-full">{s}</span>
+                      ))}
+                      {agent.skills.length > 3 && <span className="text-xs text-gray-600">+{agent.skills.length - 3}</span>}
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 팀 태스크 */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest">
+              태스크 {teamTasks.length}개
+            </div>
+            <button onClick={() => setTaskModal({ open: true })}
+              className="text-xs px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition">
+              + 태스크 추가
+            </button>
+          </div>
+          {teamTasks.length === 0 ? (
+            <div className="text-sm text-gray-700 py-4 text-center border border-dashed border-gray-800 rounded-xl">
+              태스크가 없습니다
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {teamTasks.map(t => {
+                const priConf = PRIORITY_CONFIG[t.priority];
+                const col = COLUMNS.find(c => c.key === t.status);
+                return (
+                  <button key={t.id} onClick={() => setDetailTask(t)}
+                    className="w-full text-left bg-gray-900 border border-gray-700/60 rounded-xl px-4 py-3 hover:border-gray-500 transition flex items-center gap-3">
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${priConf.color}`}>{priConf.label}</span>
+                    <span className="text-sm text-gray-200 flex-1 truncate">{t.title}</span>
+                    {t.agent_name && <span className="text-xs text-gray-600 flex-shrink-0">{t.agent_avatar} {t.agent_name}</span>}
+                    <span className="text-xs text-gray-600 flex-shrink-0">{col?.label}</span>
+                    {t.conversation_count > 0 && <span className="text-xs text-gray-600 flex-shrink-0">💬 {t.conversation_count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {taskModal.open && (
+        <TaskModal teams={[team]} agents={teamAgents} defaultStatus="backlog"
+          onClose={() => setTaskModal({ open: false })} onSaved={onRefresh} />
+      )}
+      {detailTask && (
+        <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onUpdated={refreshDetail} />
+      )}
+    </>
+  );
+}
+
+// ── 에이전트 상세 뷰 ──────────────────────────────────────────────────
+function AgentDetailView({ agent, tasks, teams, onEdit, onRefresh }: {
+  agent: Agent; tasks: Task[]; teams: Team[]; onEdit: () => void; onRefresh: () => void;
+}) {
+  const [files, setFiles] = useState<AgentFile[]>([]);
+  const [detailTask, setDetailTask] = useState<Task | null>(null);
+  const agentTasks = tasks.filter(t => t.agent_id === agent.id);
+  const team = teams.find(t => t.id === agent.team_id);
+
+  const fetchFiles = useCallback(async () => {
+    const res = await fetch(`${API}/api/agents/${agent.id}/files`);
+    if (res.ok) setFiles(await res.json());
+  }, [agent.id]);
+
+  useEffect(() => { fetchFiles(); }, [fetchFiles]);
+
+  const refreshDetail = async () => {
+    if (!detailTask) return;
+    const res = await fetch(`${API}/api/tasks/${detailTask.id}`);
+    if (res.ok) setDetailTask(await res.json());
+    onRefresh();
+  };
+
+  const statusCount = COLUMNS.map(col => ({
+    ...col,
+    count: agentTasks.filter(t => t.status === col.key).length,
+  }));
+
+  return (
+    <>
+      <div className="flex-shrink-0 px-6 py-4 border-b border-gray-800 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <span className="text-3xl">{agent.avatar}</span>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-base font-bold text-white">{agent.name}</h1>
+              <span className={`text-xs px-2 py-0.5 rounded-full ${agent.status === "active" ? "bg-green-900/50 text-green-400" : "bg-gray-800 text-gray-500"}`}>
+                {agent.status === "active" ? "활성" : "비활성"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-xs text-gray-500">{agent.role}</span>
+              {team && (
+                <span className="text-xs px-2 py-0.5 rounded-full text-white font-medium" style={{ background: team.color }}>
+                  {team.name}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <button onClick={onEdit} className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition">
+          수정
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {/* AI 모델 & 스킬 */}
+        <div className="grid grid-cols-2 gap-4">
+          <div className="bg-gray-900 border border-gray-700/60 rounded-xl p-4">
+            <div className="text-xs text-gray-500 mb-1">AI 모델</div>
+            <div className="text-sm font-semibold text-white">{agent.ai_model}</div>
+          </div>
+          <div className="bg-gray-900 border border-gray-700/60 rounded-xl p-4">
+            <div className="text-xs text-gray-500 mb-2">스킬</div>
+            {agent.skills.length === 0 ? (
+              <div className="text-xs text-gray-700">없음</div>
+            ) : (
+              <div className="flex flex-wrap gap-1">
+                {agent.skills.map(s => (
+                  <span key={s} className="text-xs bg-indigo-900/40 text-indigo-400 border border-indigo-700/40 px-1.5 py-0.5 rounded-full">{s}</span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 시스템 지침 */}
+        {agent.instructions && (
+          <div>
+            <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest mb-2">시스템 지침</div>
+            <div className="bg-gray-900 border border-gray-700/60 rounded-xl p-4 text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">
+              {agent.instructions}
+            </div>
+          </div>
+        )}
+
+        {/* 태스크 현황 */}
+        <div>
+          <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest mb-3">
+            담당 태스크 현황
+          </div>
+          <div className="flex gap-2 mb-4">
+            {statusCount.map(col => (
+              <div key={col.key} className={`flex-1 bg-gray-900 border rounded-lg p-3 text-center border-t-2 ${col.color} border-x-gray-700/60 border-b-gray-700/60`}>
+                <div className="text-lg font-bold text-white">{col.count}</div>
+                <div className="text-xs text-gray-600">{col.label}</div>
+              </div>
+            ))}
+          </div>
+          {agentTasks.length > 0 && (
+            <div className="space-y-2">
+              {agentTasks.map(t => {
+                const priConf = PRIORITY_CONFIG[t.priority];
+                const col = COLUMNS.find(c => c.key === t.status);
+                return (
+                  <button key={t.id} onClick={() => setDetailTask(t)}
+                    className="w-full text-left bg-gray-900 border border-gray-700/60 rounded-xl px-4 py-3 hover:border-gray-500 transition flex items-center gap-3">
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${priConf.color}`}>{priConf.label}</span>
+                    <span className="text-sm text-gray-200 flex-1 truncate">{t.title}</span>
+                    <span className="text-xs text-gray-600 flex-shrink-0">{col?.label}</span>
+                    {t.conversation_count > 0 && <span className="text-xs text-gray-600 flex-shrink-0">💬 {t.conversation_count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 첨부 파일 */}
+        <div>
+          <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest mb-2">첨부 파일</div>
+          {files.length === 0 ? (
+            <div className="text-xs text-gray-700 py-3 text-center border border-dashed border-gray-800 rounded-xl">없음</div>
+          ) : (
+            <div className="space-y-1.5">
+              {files.map(f => (
+                <div key={f.filename} className="flex items-center gap-2 bg-gray-900 border border-gray-700/60 rounded-lg px-3 py-2">
+                  <span>📄</span>
+                  <span className="text-xs text-gray-300 flex-1 truncate">{f.filename}</span>
+                  <span className="text-xs text-gray-600 font-mono">{f.size_display}</span>
+                  <a href={`${API}/api/agents/${agent.id}/files/${f.filename}/download`}
+                    className="text-xs text-gray-500 hover:text-gray-200 transition">↓</a>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {detailTask && (
+        <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onUpdated={refreshDetail} />
+      )}
+    </>
   );
 }
 
 // ── 사이드바 ──────────────────────────────────────────────────────────
-function Sidebar({ teams, agents, onNewTeam, onEditTeam, onNewAgent, onEditAgent, onRefresh }: {
+function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh }: {
   teams: Team[]; agents: Agent[];
-  onNewTeam: () => void; onEditTeam: (t: Team) => void;
-  onNewAgent: () => void; onEditAgent: (a: Agent) => void;
+  view: ViewType;
+  onView: (v: ViewType) => void;
+  onNewTeam: () => void;
+  onNewAgent: () => void;
   onRefresh: () => void;
 }) {
-  const [openTeams, setOpenTeams] = useState<Set<number>>(new Set());
+  const isKanban = view.type === "kanban";
+  const activeTeamId = view.type === "team" ? view.id : null;
+  const activeAgentId = view.type === "agent" ? view.id : null;
 
-  const toggle = (id: number) => setOpenTeams(prev => {
-    const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s;
-  });
-
-  const deleteTeam = async (id: number) => {
+  const deleteTeam = async (e: React.MouseEvent, id: number) => {
+    e.stopPropagation();
     if (!confirm("팀을 삭제할까요?")) return;
     await fetch(`${API}/api/teams/${id}`, { method: "DELETE" });
+    if (activeTeamId === id) onView({ type: "kanban" });
     onRefresh();
   };
 
-  const deleteAgent = async (id: number) => {
+  const deleteAgent = async (e: React.MouseEvent, id: number) => {
+    e.stopPropagation();
     if (!confirm("에이전트를 해고할까요?")) return;
     await fetch(`${API}/api/agents/${id}`, { method: "DELETE" });
+    if (activeAgentId === id) onView({ type: "kanban" });
     onRefresh();
   };
-
-  const unassigned = agents.filter(a => !a.team_id);
 
   return (
     <aside className="w-60 flex-shrink-0 flex flex-col border-r border-gray-800 bg-gray-900/50">
@@ -522,67 +867,65 @@ function Sidebar({ teams, agents, onNewTeam, onEditTeam, onNewAgent, onEditAgent
       </div>
 
       <div className="flex-1 overflow-y-auto py-3">
-        <div className="flex items-center justify-between px-4 mb-2">
+        {/* 칸반 보드 */}
+        <button onClick={() => onView({ type: "kanban" })}
+          className={`w-full flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition mb-1
+            ${isKanban ? "bg-indigo-600/20 text-indigo-300" : "text-gray-400 hover:bg-gray-800 hover:text-gray-200"}`}>
+          <span>📋</span> 칸반 보드
+        </button>
+
+        {/* 팀 섹션 */}
+        <div className="flex items-center justify-between px-4 mt-3 mb-1">
           <span className="text-xs text-gray-600 font-semibold uppercase tracking-widest">팀</span>
           <button onClick={onNewTeam} className="text-gray-500 hover:text-gray-200 text-base leading-none">+</button>
         </div>
 
         {teams.map(team => (
-          <div key={team.id}>
-            <div className="group flex items-center gap-2 px-4 py-2 hover:bg-gray-800/50 transition cursor-pointer"
-              onClick={() => toggle(team.id)}>
-              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: team.color }} />
-              <span className="text-sm text-gray-300 flex-1 truncate">{team.name}</span>
-              <span className="text-xs text-gray-600">{team.agent_count}</span>
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition" onClick={e => e.stopPropagation()}>
-                <button onClick={() => onEditTeam(team)} className="text-gray-600 hover:text-gray-300 text-xs px-1">✏</button>
-                <button onClick={() => deleteTeam(team.id)} className="text-gray-600 hover:text-red-400 text-xs px-1">✕</button>
-              </div>
-              <span className="text-gray-600 text-xs">{openTeams.has(team.id) ? "▲" : "▼"}</span>
-            </div>
-            {openTeams.has(team.id) && (
-              <div className="ml-6 mb-1">
-                {agents.filter(a => a.team_id === team.id).map(agent => (
-                  <div key={agent.id} className="group flex items-center gap-2 px-3 py-1.5 rounded-lg mx-2 hover:bg-gray-800 transition">
-                    <span className="text-sm">{agent.avatar}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs text-gray-300 truncate">{agent.name}</div>
-                      <div className="text-xs text-gray-600 truncate">{agent.role}</div>
-                    </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition">
-                      <button onClick={() => onEditAgent(agent)} className="text-gray-600 hover:text-gray-300 text-xs">✏</button>
-                      <button onClick={() => deleteAgent(agent.id)} className="text-gray-600 hover:text-red-400 text-xs">✕</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div key={team.id} className="group flex items-center gap-2 px-3 py-2 mx-1 rounded-lg cursor-pointer transition"
+            style={activeTeamId === team.id ? { background: team.color + "20" } : {}}
+            onClick={() => onView({ type: "team", id: team.id })}>
+            <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: team.color }} />
+            <span className={`text-sm flex-1 truncate ${activeTeamId === team.id ? "text-white font-medium" : "text-gray-400 hover:text-gray-200"}`}>
+              {team.name}
+            </span>
+            <span className="text-xs text-gray-600 flex-shrink-0">{team.agent_count}</span>
+            <button onClick={e => deleteTeam(e, team.id)}
+              className="opacity-0 group-hover:opacity-100 text-gray-600 hover:text-red-400 text-xs transition">✕</button>
           </div>
         ))}
 
-        <div className="flex items-center justify-between px-4 mt-4 mb-2">
+        {/* 에이전트 섹션 — 전체 목록 */}
+        <div className="flex items-center justify-between px-4 mt-4 mb-1">
           <span className="text-xs text-gray-600 font-semibold uppercase tracking-widest">에이전트</span>
           <button onClick={onNewAgent} className="text-gray-500 hover:text-gray-200 text-base leading-none">+</button>
         </div>
 
-        {unassigned.map(agent => (
-          <div key={agent.id} className="group flex items-center gap-2 px-3 py-1.5 mx-2 rounded-lg hover:bg-gray-800 transition">
-            <span className="text-sm">{agent.avatar}</span>
+        {agents.map(agent => (
+          <div key={agent.id}
+            className={`group flex items-center gap-2 px-3 py-2 mx-1 rounded-lg cursor-pointer transition
+              ${activeAgentId === agent.id ? "bg-indigo-600/20" : "hover:bg-gray-800"}`}
+            onClick={() => onView({ type: "agent", id: agent.id })}>
+            <span className="text-base flex-shrink-0">{agent.avatar}</span>
             <div className="flex-1 min-w-0">
-              <div className="text-xs text-gray-300 truncate">{agent.name}</div>
-              <div className="text-xs text-gray-600 truncate">{agent.role}</div>
+              <div className={`text-xs truncate ${activeAgentId === agent.id ? "text-white font-medium" : "text-gray-300"}`}>
+                {agent.name}
+              </div>
+              {agent.team_id ? (
+                <div className="flex items-center gap-1 mt-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: agent.team_color ?? "#6366f1" }} />
+                  <span className="text-xs text-gray-600 truncate">{agent.team_name}</span>
+                </div>
+              ) : (
+                <div className="text-xs text-gray-700 mt-0.5">미배정</div>
+              )}
             </div>
-            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition">
-              <button onClick={() => onEditAgent(agent)} className="text-gray-600 hover:text-gray-300 text-xs">✏</button>
-              <button onClick={() => deleteAgent(agent.id)} className="text-gray-600 hover:text-red-400 text-xs">✕</button>
-            </div>
+            <button onClick={e => deleteAgent(e, agent.id)}
+              className="opacity-0 group-hover:opacity-100 text-gray-600 hover:text-red-400 text-xs transition flex-shrink-0">✕</button>
           </div>
         ))}
 
         {teams.length === 0 && agents.length === 0 && (
-          <div className="text-center py-8 text-xs text-gray-700 px-4">
-            + 버튼으로 팀과 에이전트를 추가해보세요
-          </div>
+          <div className="text-center py-6 text-xs text-gray-700 px-4">+ 버튼으로 팀과 에이전트를 추가해보세요</div>
         )}
       </div>
     </aside>
@@ -594,11 +937,10 @@ export default function HomePage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [view, setView] = useState<ViewType>({ type: "kanban" });
 
   const [teamModal, setTeamModal] = useState<{ open: boolean; team?: Team }>({ open: false });
   const [agentModal, setAgentModal] = useState<{ open: boolean; agent?: Agent }>({ open: false });
-  const [taskModal, setTaskModal] = useState<{ open: boolean; task?: Task; defaultStatus?: TaskStatus }>({ open: false });
-  const [detailTask, setDetailTask] = useState<Task | null>(null);
 
   const fetchAll = useCallback(async () => {
     const [t, a, tk] = await Promise.all([
@@ -606,78 +948,50 @@ export default function HomePage() {
       fetch(`${API}/api/agents`).then(r => r.json()).catch(() => []),
       fetch(`${API}/api/tasks`).then(r => r.json()).catch(() => []),
     ]);
-    setTeams(t);
-    setAgents(a);
-    setTasks(tk);
+    setTeams(t); setAgents(a); setTasks(tk);
   }, []);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const deleteTask = async (id: number) => {
-    if (!confirm("태스크를 삭제할까요?")) return;
-    await fetch(`${API}/api/tasks/${id}`, { method: "DELETE" });
-    fetchAll();
-  };
-
-  const refreshDetail = async () => {
-    if (!detailTask) return;
-    const res = await fetch(`${API}/api/tasks/${detailTask.id}`);
-    if (res.ok) setDetailTask(await res.json());
-    fetchAll();
-  };
+  const currentTeam = view.type === "team" ? teams.find(t => t.id === view.id) : null;
+  const currentAgent = view.type === "agent" ? agents.find(a => a.id === view.id) : null;
 
   return (
     <div className="h-screen flex overflow-hidden bg-gray-950 text-gray-100">
       <Sidebar
-        teams={teams} agents={agents}
+        teams={teams} agents={agents} view={view} onView={setView}
         onNewTeam={() => setTeamModal({ open: true })}
-        onEditTeam={t => setTeamModal({ open: true, team: t })}
         onNewAgent={() => setAgentModal({ open: true })}
-        onEditAgent={a => setAgentModal({ open: true, agent: a })}
         onRefresh={fetchAll}
       />
 
       <main className="flex-1 overflow-hidden flex flex-col">
-        <div className="flex-shrink-0 px-6 py-4 border-b border-gray-800 flex items-center justify-between">
-          <div>
-            <h1 className="text-base font-bold text-white">칸반 보드</h1>
-            <p className="text-xs text-gray-600 mt-0.5">태스크 {tasks.length}개</p>
-          </div>
-          <button onClick={() => setTaskModal({ open: true })}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition">
-            + 새 태스크
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-x-auto p-6">
-          <div className="flex gap-5 min-h-full">
-            {COLUMNS.map(col => (
-              <KanbanColumn
-                key={col.key}
-                status={col.key} label={col.label} color={col.color}
-                tasks={tasks.filter(t => t.status === col.key)}
-                onAddTask={() => setTaskModal({ open: true, defaultStatus: col.key })}
-                onTaskClick={t => setDetailTask(t)}
-                onTaskEdit={t => setTaskModal({ open: true, task: t })}
-                onTaskDelete={deleteTask}
-              />
-            ))}
-          </div>
-        </div>
+        {view.type === "kanban" && (
+          <KanbanView tasks={tasks} teams={teams} agents={agents} onRefresh={fetchAll} />
+        )}
+        {view.type === "team" && currentTeam && (
+          <TeamDetailView
+            team={currentTeam} agents={agents} tasks={tasks}
+            onEditTeam={() => setTeamModal({ open: true, team: currentTeam })}
+            onEditAgent={a => setAgentModal({ open: true, agent: a })}
+            onRefresh={fetchAll}
+          />
+        )}
+        {view.type === "agent" && currentAgent && (
+          <AgentDetailView
+            agent={currentAgent} tasks={tasks} teams={teams}
+            onEdit={() => setAgentModal({ open: true, agent: currentAgent })}
+            onRefresh={fetchAll}
+          />
+        )}
       </main>
 
       {teamModal.open && (
         <TeamModal team={teamModal.team} onClose={() => setTeamModal({ open: false })} onSaved={fetchAll} />
       )}
       {agentModal.open && (
-        <AgentModal agent={agentModal.agent} teams={teams} onClose={() => setAgentModal({ open: false })} onSaved={fetchAll} />
-      )}
-      {taskModal.open && (
-        <TaskModal task={taskModal.task} teams={teams} agents={agents} defaultStatus={taskModal.defaultStatus}
-          onClose={() => setTaskModal({ open: false })} onSaved={fetchAll} />
-      )}
-      {detailTask && (
-        <TaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} onUpdated={refreshDetail} />
+        <AgentModal agent={agentModal.agent} teams={teams}
+          onClose={() => setAgentModal({ open: false })} onSaved={fetchAll} />
       )}
     </div>
   );

@@ -52,6 +52,17 @@ export interface Conversation {
   created_at: string;
 }
 
+export interface AgentFile {
+  filename: string;
+  size: number;
+  size_display: string;
+}
+
+export type ViewType =
+  | { type: "kanban" }
+  | { type: "team"; id: number }
+  | { type: "agent"; id: number };
+
 export const COLUMNS: { key: TaskStatus; label: string; color: string }[] = [
   { key: "backlog",          label: "백로그",    color: "border-gray-600" },
   { key: "in_progress",     label: "진행중",    color: "border-blue-500" },

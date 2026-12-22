@@ -1,20 +1,27 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Table
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
 
+# 에이전트 ↔ 프로젝트 중간 테이블 (N:N)
+agent_projects = Table(
+    "agent_projects", Base.metadata,
+    Column("agent_id", Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True),
+    Column("project_id", Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True),
+)
 
-class Team(Base):
-    __tablename__ = "teams"
+
+class Project(Base):
+    __tablename__ = "projects"
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
     description = Column(Text, nullable=True)
-    color = Column(String(20), nullable=False, default="#6366f1")  # hex color
+    color = Column(String(20), nullable=False, default="#6366f1")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    agents = relationship("Agent", back_populates="team")
-    tasks = relationship("Task", back_populates="team")
+    agents = relationship("Agent", secondary=agent_projects, back_populates="projects")
+    tasks = relationship("Task", back_populates="project")
 
 
 class Agent(Base):
@@ -22,16 +29,15 @@ class Agent(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
-    avatar = Column(String(10), nullable=False, default="🤖")  # 이모지
-    team_id = Column(Integer, ForeignKey("teams.id"), nullable=True)
-    role = Column(String(100), nullable=False)           # 역할명 (예: 백엔드 개발자)
-    ai_model = Column(String(50), nullable=False)        # claude-sonnet-4-5 / gpt-4o / gemini-pro 등
-    skills = Column(Text, nullable=False, default="[]")  # JSON 배열
-    instructions = Column(Text, nullable=False, default="")  # 시스템 프롬프트
-    status = Column(String(20), nullable=False, default="active")  # active / inactive
+    avatar = Column(String(10), nullable=False, default="🤖")
+    role = Column(String(100), nullable=False)
+    ai_model = Column(String(50), nullable=False)
+    skills = Column(Text, nullable=False, default="[]")
+    instructions = Column(Text, nullable=False, default="")
+    status = Column(String(20), nullable=False, default="active")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    team = relationship("Team", back_populates="agents")
+    projects = relationship("Project", secondary=agent_projects, back_populates="agents")
     tasks = relationship("Task", back_populates="agent")
 
 
@@ -41,7 +47,7 @@ class Task(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(500), nullable=False)
     description = Column(Text, nullable=False, default="")
-    team_id = Column(Integer, ForeignKey("teams.id"), nullable=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
     agent_id = Column(Integer, ForeignKey("agents.id"), nullable=True)
     status = Column(String(50), nullable=False, default="backlog")
     # backlog | in_progress | review | pending_approval | done
@@ -51,7 +57,7 @@ class Task(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
-    team = relationship("Team", back_populates="tasks")
+    project = relationship("Project", back_populates="tasks")
     agent = relationship("Agent", back_populates="tasks")
     conversations = relationship("TaskConversation", back_populates="task", cascade="all, delete-orphan")
 

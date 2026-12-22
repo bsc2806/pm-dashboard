@@ -3,7 +3,7 @@ export const API = "http://localhost:8001";
 export type TaskStatus = "backlog" | "in_progress" | "review" | "pending_approval" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
 
-export interface Team {
+export interface Project {
   id: number;
   name: string;
   description: string | null;
@@ -12,13 +12,17 @@ export interface Team {
   task_count: number;
 }
 
+export interface ProjectRef {
+  id: number;
+  name: string;
+  color: string;
+}
+
 export interface Agent {
   id: number;
   name: string;
   avatar: string;
-  team_id: number | null;
-  team_name: string | null;
-  team_color: string | null;
+  projects: ProjectRef[];  // 여러 프로젝트에 투입 가능 (1:N)
   role: string;
   ai_model: string;
   skills: string[];
@@ -30,9 +34,9 @@ export interface Task {
   id: number;
   title: string;
   description: string;
-  team_id: number | null;
-  team_name: string | null;
-  team_color: string | null;
+  project_id: number | null;
+  project_name: string | null;
+  project_color: string | null;
   agent_id: number | null;
   agent_name: string | null;
   agent_avatar: string | null;
@@ -60,7 +64,7 @@ export interface AgentFile {
 
 export type ViewType =
   | { type: "kanban" }
-  | { type: "team"; id: number }
+  | { type: "project"; id: number }
   | { type: "agent"; id: number };
 
 export const COLUMNS: { key: TaskStatus; label: string; color: string }[] = [

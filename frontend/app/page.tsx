@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
-  API, Team, Agent, Task, Conversation, AgentFile, ViewType,
+  API, Project, Agent, Task, Conversation, AgentFile, ViewType,
   COLUMNS, PRIORITY_CONFIG, AI_MODELS,
   TaskStatus, Priority,
 } from "./lib/api";
@@ -31,26 +31,26 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
   );
 }
 
-// ── 팀 폼 모달 ────────────────────────────────────────────────────────
-function TeamModal({ team, onClose, onSaved }: { team?: Team; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(team?.name ?? "");
-  const [desc, setDesc] = useState(team?.description ?? "");
-  const [color, setColor] = useState(team?.color ?? "#6366f1");
+// ── 프로젝트 폼 모달 ──────────────────────────────────────────────────
+function ProjectModal({ project, onClose, onSaved }: { project?: Project; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(project?.name ?? "");
+  const [desc, setDesc] = useState(project?.description ?? "");
+  const [color, setColor] = useState(project?.color ?? "#6366f1");
   const COLORS = ["#6366f1","#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#ec4899","#14b8a6"];
 
   const save = async () => {
     if (!name.trim()) return;
-    const method = team ? "PATCH" : "POST";
-    const url = team ? `${API}/api/teams/${team.id}` : `${API}/api/teams`;
+    const method = project ? "PATCH" : "POST";
+    const url = project ? `${API}/api/projects/${project.id}` : `${API}/api/projects`;
     await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, description: desc, color }) });
     onSaved(); onClose();
   };
 
   return (
-    <Modal title={team ? "팀 수정" : "새 팀 만들기"} onClose={onClose}>
+    <Modal title={project ? "프로젝트 수정" : "새 프로젝트 만들기"} onClose={onClose}>
       <div className="space-y-4">
         <div>
-          <label className="text-xs text-gray-400 mb-1 block">팀 이름</label>
+          <label className="text-xs text-gray-400 mb-1 block">프로젝트 이름</label>
           <input value={name} onChange={e => setName(e.target.value)}
             className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
         </div>
@@ -70,7 +70,7 @@ function TeamModal({ team, onClose, onSaved }: { team?: Team; onClose: () => voi
           </div>
         </div>
         <button onClick={save} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg py-2 text-sm font-medium transition">
-          {team ? "저장" : "생성"}
+          {project ? "저장" : "생성"}
         </button>
       </div>
     </Modal>
@@ -78,10 +78,10 @@ function TeamModal({ team, onClose, onSaved }: { team?: Team; onClose: () => voi
 }
 
 // ── 에이전트 폼 모달 ──────────────────────────────────────────────────
-function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: Team[]; onClose: () => void; onSaved: () => void }) {
+function AgentModal({ agent, projects, onClose, onSaved }: { agent?: Agent; projects: Project[]; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(agent?.name ?? "");
   const [avatar, setAvatar] = useState(agent?.avatar ?? "🤖");
-  const [teamId, setTeamId] = useState<string>(agent?.team_id?.toString() ?? "");
+  const [projectIds, setProjectIds] = useState<number[]>(agent?.projects.map(p => p.id) ?? []);
   const [role, setRole] = useState(agent?.role ?? "");
   const [aiModel, setAiModel] = useState(agent?.ai_model ?? "claude-sonnet-4-5");
   const [skillInput, setSkillInput] = useState("");
@@ -106,13 +106,17 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
     setSkillInput("");
   };
 
+  const toggleProject = (id: number) => {
+    setProjectIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
   const save = async () => {
     if (!name.trim() || !role.trim()) return;
     const method = agent ? "PATCH" : "POST";
     const url = agent ? `${API}/api/agents/${agent.id}` : `${API}/api/agents`;
     const res = await fetch(url, {
       method, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, avatar, team_id: teamId ? parseInt(teamId) : null, role, ai_model: aiModel, skills, instructions }),
+      body: JSON.stringify({ name, avatar, project_ids: projectIds, role, ai_model: aiModel, skills, instructions }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -169,22 +173,35 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-gray-400 mb-1 block">소속 팀</label>
-            <select value={teamId} onChange={e => setTeamId(e.target.value)}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
-              <option value="">팀 없음</option>
-              {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs text-gray-400 mb-1 block">AI 모델</label>
-            <select value={aiModel} onChange={e => setAiModel(e.target.value)}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
-              {AI_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
-          </div>
+        {/* 프로젝트 (다중 선택) */}
+        <div>
+          <label className="text-xs text-gray-400 mb-2 block">투입 프로젝트 (복수 선택 가능)</label>
+          {projects.length === 0 ? (
+            <div className="text-xs text-gray-600 py-2">생성된 프로젝트가 없습니다</div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {projects.map(p => (
+                <button key={p.id} onClick={() => toggleProject(p.id)}
+                  className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition font-medium
+                    ${projectIds.includes(p.id)
+                      ? "text-white border-transparent"
+                      : "text-gray-400 border-gray-700 hover:border-gray-500"}`}
+                  style={projectIds.includes(p.id) ? { background: p.color } : {}}>
+                  <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* AI 모델 */}
+        <div>
+          <label className="text-xs text-gray-400 mb-1 block">AI 모델</label>
+          <select value={aiModel} onChange={e => setAiModel(e.target.value)}
+            className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+            {AI_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </select>
         </div>
 
         {/* 스킬 */}
@@ -255,17 +272,19 @@ function AgentModal({ agent, teams, onClose, onSaved }: { agent?: Agent; teams: 
 }
 
 // ── 태스크 폼 모달 ────────────────────────────────────────────────────
-function TaskModal({ task, teams, agents, defaultStatus, onClose, onSaved }: {
-  task?: Task; teams: Team[]; agents: Agent[]; defaultStatus?: TaskStatus; onClose: () => void; onSaved: () => void;
+function TaskModal({ task, projects, agents, defaultStatus, onClose, onSaved }: {
+  task?: Task; projects: Project[]; agents: Agent[]; defaultStatus?: TaskStatus; onClose: () => void; onSaved: () => void;
 }) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [desc, setDesc] = useState(task?.description ?? "");
-  const [teamId, setTeamId] = useState<string>(task?.team_id?.toString() ?? "");
+  const [projectId, setProjectId] = useState<string>(task?.project_id?.toString() ?? "");
   const [agentId, setAgentId] = useState<string>(task?.agent_id?.toString() ?? "");
   const [priority, setPriority] = useState<Priority>(task?.priority ?? "medium");
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? defaultStatus ?? "backlog");
 
-  const filteredAgents = teamId ? agents.filter(a => a.team_id === parseInt(teamId)) : agents;
+  const filteredAgents = projectId
+    ? agents.filter(a => a.projects.some(p => p.id === parseInt(projectId)))
+    : agents;
 
   const save = async () => {
     if (!title.trim()) return;
@@ -275,7 +294,7 @@ function TaskModal({ task, teams, agents, defaultStatus, onClose, onSaved }: {
       method, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title, description: desc,
-        team_id: teamId ? parseInt(teamId) : null,
+        project_id: projectId ? parseInt(projectId) : null,
         agent_id: agentId ? parseInt(agentId) : null,
         priority, status,
       }),
@@ -298,11 +317,11 @@ function TaskModal({ task, teams, agents, defaultStatus, onClose, onSaved }: {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="text-xs text-gray-400 mb-1 block">팀</label>
-            <select value={teamId} onChange={e => { setTeamId(e.target.value); setAgentId(""); }}
+            <label className="text-xs text-gray-400 mb-1 block">프로젝트</label>
+            <select value={projectId} onChange={e => { setProjectId(e.target.value); setAgentId(""); }}
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
-              <option value="">팀 없음</option>
-              {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              <option value="">없음</option>
+              {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </div>
           <div>
@@ -396,9 +415,9 @@ function TaskDetailModal({ task, onClose, onUpdated }: { task: Task; onClose: ()
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1 flex-wrap">
               <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${priConf.color}`}>{priConf.label}</span>
-              {task.team_name && (
-                <span className="text-xs px-2 py-0.5 rounded-full font-medium text-white" style={{ background: task.team_color ?? "#6366f1" }}>
-                  {task.team_name}
+              {task.project_name && (
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium text-white" style={{ background: task.project_color ?? "#6366f1" }}>
+                  {task.project_name}
                 </span>
               )}
               {task.agent_name && <span className="text-xs text-gray-400">{task.agent_avatar} {task.agent_name}</span>}
@@ -485,10 +504,10 @@ function TaskCard({ task, onClick, onEdit, onDelete }: {
       <div className="text-sm font-medium text-gray-100 leading-snug mb-2">{task.title}</div>
       {task.description && <div className="text-xs text-gray-500 truncate mb-2">{task.description}</div>}
       <div className="flex items-center gap-2 flex-wrap">
-        {task.team_name && (
+        {task.project_name && (
           <span className="text-xs px-1.5 py-0.5 rounded font-medium text-white"
-            style={{ background: (task.team_color ?? "#6366f1") + "55", border: `1px solid ${task.team_color ?? "#6366f1"}66` }}>
-            {task.team_name}
+            style={{ background: (task.project_color ?? "#6366f1") + "55", border: `1px solid ${task.project_color ?? "#6366f1"}66` }}>
+            {task.project_name}
           </span>
         )}
         {task.agent_name && <span className="text-xs text-gray-500">{task.agent_avatar} {task.agent_name}</span>}
@@ -499,8 +518,8 @@ function TaskCard({ task, onClick, onEdit, onDelete }: {
 }
 
 // ── 칸반 뷰 ──────────────────────────────────────────────────────────
-function KanbanView({ tasks, teams, agents, onRefresh }: {
-  tasks: Task[]; teams: Team[]; agents: Agent[]; onRefresh: () => void;
+function KanbanView({ tasks, projects, agents, onRefresh }: {
+  tasks: Task[]; projects: Project[]; agents: Agent[]; onRefresh: () => void;
 }) {
   const [taskModal, setTaskModal] = useState<{ open: boolean; task?: Task; defaultStatus?: TaskStatus }>({ open: false });
   const [detailTask, setDetailTask] = useState<Task | null>(null);
@@ -558,7 +577,7 @@ function KanbanView({ tasks, teams, agents, onRefresh }: {
       </div>
 
       {taskModal.open && (
-        <TaskModal task={taskModal.task} teams={teams} agents={agents} defaultStatus={taskModal.defaultStatus}
+        <TaskModal task={taskModal.task} projects={projects} agents={agents} defaultStatus={taskModal.defaultStatus}
           onClose={() => setTaskModal({ open: false })} onSaved={onRefresh} />
       )}
       {detailTask && (
@@ -568,15 +587,15 @@ function KanbanView({ tasks, teams, agents, onRefresh }: {
   );
 }
 
-// ── 팀 상세 뷰 ────────────────────────────────────────────────────────
-function TeamDetailView({ team, agents, tasks, onEditTeam, onEditAgent, onRefresh }: {
-  team: Team; agents: Agent[]; tasks: Task[];
-  onEditTeam: () => void; onEditAgent: (a: Agent) => void; onRefresh: () => void;
+// ── 프로젝트 상세 뷰 ──────────────────────────────────────────────────
+function ProjectDetailView({ project, agents, tasks, onEditProject, onViewAgent, onRefresh }: {
+  project: Project; agents: Agent[]; tasks: Task[];
+  onEditProject: () => void; onViewAgent: (a: Agent) => void; onRefresh: () => void;
 }) {
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [taskModal, setTaskModal] = useState<{ open: boolean; task?: Task }>({ open: false });
-  const teamAgents = agents.filter(a => a.team_id === team.id);
-  const teamTasks = tasks.filter(t => t.team_id === team.id);
+  const projectAgents = agents.filter(a => a.projects.some(p => p.id === project.id));
+  const projectTasks = tasks.filter(t => t.project_id === project.id);
 
   const refreshDetail = async () => {
     if (!detailTask) return;
@@ -589,32 +608,32 @@ function TeamDetailView({ team, agents, tasks, onEditTeam, onEditAgent, onRefres
     <>
       <div className="flex-shrink-0 px-6 py-4 border-b border-gray-800 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <span className="w-4 h-4 rounded-full" style={{ background: team.color }} />
+          <span className="w-4 h-4 rounded-full" style={{ background: project.color }} />
           <div>
-            <h1 className="text-base font-bold text-white">{team.name}</h1>
-            {team.description && <p className="text-xs text-gray-500 mt-0.5">{team.description}</p>}
+            <h1 className="text-base font-bold text-white">{project.name}</h1>
+            {project.description && <p className="text-xs text-gray-500 mt-0.5">{project.description}</p>}
           </div>
         </div>
-        <button onClick={onEditTeam} className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition">
-          팀 수정
+        <button onClick={onEditProject} className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition">
+          프로젝트 수정
         </button>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
-        {/* 팀원 */}
+        {/* 투입 에이전트 */}
         <div>
           <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest mb-3">
-            팀원 {teamAgents.length}명
+            투입 에이전트 {projectAgents.length}명
           </div>
-          {teamAgents.length === 0 ? (
+          {projectAgents.length === 0 ? (
             <div className="text-sm text-gray-700 py-4 text-center border border-dashed border-gray-800 rounded-xl">
-              배정된 에이전트가 없습니다
+              투입된 에이전트가 없습니다
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              {teamAgents.map(agent => (
-                <button key={agent.id} onClick={() => onEditAgent(agent)}
-                  className="text-left bg-gray-900 border border-gray-700/60 rounded-xl p-4 hover:border-gray-500 transition group">
+              {projectAgents.map(agent => (
+                <button key={agent.id} onClick={() => onViewAgent(agent)}
+                  className="text-left bg-gray-900 border border-gray-700/60 rounded-xl p-4 hover:border-gray-500 transition">
                   <div className="flex items-center gap-3 mb-2">
                     <span className="text-2xl">{agent.avatar}</span>
                     <div className="min-w-0">
@@ -637,24 +656,24 @@ function TeamDetailView({ team, agents, tasks, onEditTeam, onEditAgent, onRefres
           )}
         </div>
 
-        {/* 팀 태스크 */}
+        {/* 프로젝트 태스크 */}
         <div>
           <div className="flex items-center justify-between mb-3">
             <div className="text-xs text-gray-500 font-semibold uppercase tracking-widest">
-              태스크 {teamTasks.length}개
+              태스크 {projectTasks.length}개
             </div>
             <button onClick={() => setTaskModal({ open: true })}
               className="text-xs px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition">
               + 태스크 추가
             </button>
           </div>
-          {teamTasks.length === 0 ? (
+          {projectTasks.length === 0 ? (
             <div className="text-sm text-gray-700 py-4 text-center border border-dashed border-gray-800 rounded-xl">
               태스크가 없습니다
             </div>
           ) : (
             <div className="space-y-2">
-              {teamTasks.map(t => {
+              {projectTasks.map(t => {
                 const priConf = PRIORITY_CONFIG[t.priority];
                 const col = COLUMNS.find(c => c.key === t.status);
                 return (
@@ -674,7 +693,7 @@ function TeamDetailView({ team, agents, tasks, onEditTeam, onEditAgent, onRefres
       </div>
 
       {taskModal.open && (
-        <TaskModal teams={[team]} agents={teamAgents} defaultStatus="backlog"
+        <TaskModal projects={[project]} agents={projectAgents} defaultStatus="backlog"
           onClose={() => setTaskModal({ open: false })} onSaved={onRefresh} />
       )}
       {detailTask && (
@@ -685,13 +704,12 @@ function TeamDetailView({ team, agents, tasks, onEditTeam, onEditAgent, onRefres
 }
 
 // ── 에이전트 상세 뷰 ──────────────────────────────────────────────────
-function AgentDetailView({ agent, tasks, teams, onEdit, onRefresh }: {
-  agent: Agent; tasks: Task[]; teams: Team[]; onEdit: () => void; onRefresh: () => void;
+function AgentDetailView({ agent, tasks, onEdit, onRefresh }: {
+  agent: Agent; tasks: Task[]; onEdit: () => void; onRefresh: () => void;
 }) {
   const [files, setFiles] = useState<AgentFile[]>([]);
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const agentTasks = tasks.filter(t => t.agent_id === agent.id);
-  const team = teams.find(t => t.id === agent.team_id);
 
   const fetchFiles = useCallback(async () => {
     const res = await fetch(`${API}/api/agents/${agent.id}/files`);
@@ -724,13 +742,13 @@ function AgentDetailView({ agent, tasks, teams, onEdit, onRefresh }: {
                 {agent.status === "active" ? "활성" : "비활성"}
               </span>
             </div>
-            <div className="flex items-center gap-2 mt-0.5">
+            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
               <span className="text-xs text-gray-500">{agent.role}</span>
-              {team && (
-                <span className="text-xs px-2 py-0.5 rounded-full text-white font-medium" style={{ background: team.color }}>
-                  {team.name}
+              {agent.projects.map(p => (
+                <span key={p.id} className="text-xs px-2 py-0.5 rounded-full text-white font-medium" style={{ background: p.color }}>
+                  {p.name}
                 </span>
-              )}
+              ))}
             </div>
           </div>
         </div>
@@ -793,6 +811,12 @@ function AgentDetailView({ agent, tasks, teams, onEdit, onRefresh }: {
                     className="w-full text-left bg-gray-900 border border-gray-700/60 rounded-xl px-4 py-3 hover:border-gray-500 transition flex items-center gap-3">
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${priConf.color}`}>{priConf.label}</span>
                     <span className="text-sm text-gray-200 flex-1 truncate">{t.title}</span>
+                    {t.project_name && (
+                      <span className="text-xs px-1.5 py-0.5 rounded font-medium text-white flex-shrink-0"
+                        style={{ background: (t.project_color ?? "#6366f1") + "66" }}>
+                        {t.project_name}
+                      </span>
+                    )}
                     <span className="text-xs text-gray-600 flex-shrink-0">{col?.label}</span>
                     {t.conversation_count > 0 && <span className="text-xs text-gray-600 flex-shrink-0">💬 {t.conversation_count}</span>}
                   </button>
@@ -831,23 +855,23 @@ function AgentDetailView({ agent, tasks, teams, onEdit, onRefresh }: {
 }
 
 // ── 사이드바 ──────────────────────────────────────────────────────────
-function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh }: {
-  teams: Team[]; agents: Agent[];
+function Sidebar({ projects, agents, view, onView, onNewProject, onNewAgent, onRefresh }: {
+  projects: Project[]; agents: Agent[];
   view: ViewType;
   onView: (v: ViewType) => void;
-  onNewTeam: () => void;
+  onNewProject: () => void;
   onNewAgent: () => void;
   onRefresh: () => void;
 }) {
   const isKanban = view.type === "kanban";
-  const activeTeamId = view.type === "team" ? view.id : null;
+  const activeProjectId = view.type === "project" ? view.id : null;
   const activeAgentId = view.type === "agent" ? view.id : null;
 
-  const deleteTeam = async (e: React.MouseEvent, id: number) => {
+  const deleteProject = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
-    if (!confirm("팀을 삭제할까요?")) return;
-    await fetch(`${API}/api/teams/${id}`, { method: "DELETE" });
-    if (activeTeamId === id) onView({ type: "kanban" });
+    if (!confirm("프로젝트를 삭제할까요?")) return;
+    await fetch(`${API}/api/projects/${id}`, { method: "DELETE" });
+    if (activeProjectId === id) onView({ type: "kanban" });
     onRefresh();
   };
 
@@ -863,7 +887,7 @@ function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh
     <aside className="w-60 flex-shrink-0 flex flex-col border-r border-gray-800 bg-gray-900/50">
       <div className="px-4 py-4 border-b border-gray-800">
         <div className="text-base font-bold text-white">PM Dashboard</div>
-        <div className="text-xs text-gray-600 mt-0.5">에이전트 팀 관리</div>
+        <div className="text-xs text-gray-600 mt-0.5">멀티 프로젝트 에이전트 관리</div>
       </div>
 
       <div className="flex-1 overflow-y-auto py-3">
@@ -874,27 +898,27 @@ function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh
           <span>📋</span> 칸반 보드
         </button>
 
-        {/* 팀 섹션 */}
+        {/* 프로젝트 섹션 */}
         <div className="flex items-center justify-between px-4 mt-3 mb-1">
-          <span className="text-xs text-gray-600 font-semibold uppercase tracking-widest">팀</span>
-          <button onClick={onNewTeam} className="text-gray-500 hover:text-gray-200 text-base leading-none">+</button>
+          <span className="text-xs text-gray-600 font-semibold uppercase tracking-widest">프로젝트</span>
+          <button onClick={onNewProject} className="text-gray-500 hover:text-gray-200 text-base leading-none">+</button>
         </div>
 
-        {teams.map(team => (
-          <div key={team.id} className="group flex items-center gap-2 px-3 py-2 mx-1 rounded-lg cursor-pointer transition"
-            style={activeTeamId === team.id ? { background: team.color + "20" } : {}}
-            onClick={() => onView({ type: "team", id: team.id })}>
-            <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: team.color }} />
-            <span className={`text-sm flex-1 truncate ${activeTeamId === team.id ? "text-white font-medium" : "text-gray-400 hover:text-gray-200"}`}>
-              {team.name}
+        {projects.map(project => (
+          <div key={project.id} className="group flex items-center gap-2 px-3 py-2 mx-1 rounded-lg cursor-pointer transition"
+            style={activeProjectId === project.id ? { background: project.color + "20" } : {}}
+            onClick={() => onView({ type: "project", id: project.id })}>
+            <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: project.color }} />
+            <span className={`text-sm flex-1 truncate ${activeProjectId === project.id ? "text-white font-medium" : "text-gray-400 hover:text-gray-200"}`}>
+              {project.name}
             </span>
-            <span className="text-xs text-gray-600 flex-shrink-0">{team.agent_count}</span>
-            <button onClick={e => deleteTeam(e, team.id)}
+            <span className="text-xs text-gray-600 flex-shrink-0">{project.agent_count}</span>
+            <button onClick={e => deleteProject(e, project.id)}
               className="opacity-0 group-hover:opacity-100 text-gray-600 hover:text-red-400 text-xs transition">✕</button>
           </div>
         ))}
 
-        {/* 에이전트 섹션 — 전체 목록 */}
+        {/* 에이전트 섹션 */}
         <div className="flex items-center justify-between px-4 mt-4 mb-1">
           <span className="text-xs text-gray-600 font-semibold uppercase tracking-widest">에이전트</span>
           <button onClick={onNewAgent} className="text-gray-500 hover:text-gray-200 text-base leading-none">+</button>
@@ -910,10 +934,15 @@ function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh
               <div className={`text-xs truncate ${activeAgentId === agent.id ? "text-white font-medium" : "text-gray-300"}`}>
                 {agent.name}
               </div>
-              {agent.team_id ? (
-                <div className="flex items-center gap-1 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: agent.team_color ?? "#6366f1" }} />
-                  <span className="text-xs text-gray-600 truncate">{agent.team_name}</span>
+              {agent.projects.length > 0 ? (
+                <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+                  {agent.projects.slice(0, 2).map(p => (
+                    <span key={p.id} className="flex items-center gap-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: p.color }} />
+                      <span className="text-xs text-gray-600 truncate">{p.name}</span>
+                    </span>
+                  ))}
+                  {agent.projects.length > 2 && <span className="text-xs text-gray-700">+{agent.projects.length - 2}</span>}
                 </div>
               ) : (
                 <div className="text-xs text-gray-700 mt-0.5">미배정</div>
@@ -924,8 +953,8 @@ function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh
           </div>
         ))}
 
-        {teams.length === 0 && agents.length === 0 && (
-          <div className="text-center py-6 text-xs text-gray-700 px-4">+ 버튼으로 팀과 에이전트를 추가해보세요</div>
+        {projects.length === 0 && agents.length === 0 && (
+          <div className="text-center py-6 text-xs text-gray-700 px-4">+ 버튼으로 프로젝트와 에이전트를 추가해보세요</div>
         )}
       </div>
     </aside>
@@ -934,63 +963,63 @@ function Sidebar({ teams, agents, view, onView, onNewTeam, onNewAgent, onRefresh
 
 // ── 메인 ─────────────────────────────────────────────────────────────
 export default function HomePage() {
-  const [teams, setTeams] = useState<Team[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [view, setView] = useState<ViewType>({ type: "kanban" });
 
-  const [teamModal, setTeamModal] = useState<{ open: boolean; team?: Team }>({ open: false });
+  const [projectModal, setProjectModal] = useState<{ open: boolean; project?: Project }>({ open: false });
   const [agentModal, setAgentModal] = useState<{ open: boolean; agent?: Agent }>({ open: false });
 
   const fetchAll = useCallback(async () => {
-    const [t, a, tk] = await Promise.all([
-      fetch(`${API}/api/teams`).then(r => r.json()).catch(() => []),
+    const [p, a, tk] = await Promise.all([
+      fetch(`${API}/api/projects`).then(r => r.json()).catch(() => []),
       fetch(`${API}/api/agents`).then(r => r.json()).catch(() => []),
       fetch(`${API}/api/tasks`).then(r => r.json()).catch(() => []),
     ]);
-    setTeams(t); setAgents(a); setTasks(tk);
+    setProjects(p); setAgents(a); setTasks(tk);
   }, []);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const currentTeam = view.type === "team" ? teams.find(t => t.id === view.id) : null;
+  const currentProject = view.type === "project" ? projects.find(p => p.id === view.id) : null;
   const currentAgent = view.type === "agent" ? agents.find(a => a.id === view.id) : null;
 
   return (
     <div className="h-screen flex overflow-hidden bg-gray-950 text-gray-100">
       <Sidebar
-        teams={teams} agents={agents} view={view} onView={setView}
-        onNewTeam={() => setTeamModal({ open: true })}
+        projects={projects} agents={agents} view={view} onView={setView}
+        onNewProject={() => setProjectModal({ open: true })}
         onNewAgent={() => setAgentModal({ open: true })}
         onRefresh={fetchAll}
       />
 
       <main className="flex-1 overflow-hidden flex flex-col">
         {view.type === "kanban" && (
-          <KanbanView tasks={tasks} teams={teams} agents={agents} onRefresh={fetchAll} />
+          <KanbanView tasks={tasks} projects={projects} agents={agents} onRefresh={fetchAll} />
         )}
-        {view.type === "team" && currentTeam && (
-          <TeamDetailView
-            team={currentTeam} agents={agents} tasks={tasks}
-            onEditTeam={() => setTeamModal({ open: true, team: currentTeam })}
-            onEditAgent={a => setAgentModal({ open: true, agent: a })}
+        {view.type === "project" && currentProject && (
+          <ProjectDetailView
+            project={currentProject} agents={agents} tasks={tasks}
+            onEditProject={() => setProjectModal({ open: true, project: currentProject })}
+            onViewAgent={a => setView({ type: "agent", id: a.id })}
             onRefresh={fetchAll}
           />
         )}
         {view.type === "agent" && currentAgent && (
           <AgentDetailView
-            agent={currentAgent} tasks={tasks} teams={teams}
+            agent={currentAgent} tasks={tasks}
             onEdit={() => setAgentModal({ open: true, agent: currentAgent })}
             onRefresh={fetchAll}
           />
         )}
       </main>
 
-      {teamModal.open && (
-        <TeamModal team={teamModal.team} onClose={() => setTeamModal({ open: false })} onSaved={fetchAll} />
+      {projectModal.open && (
+        <ProjectModal project={projectModal.project} onClose={() => setProjectModal({ open: false })} onSaved={fetchAll} />
       )}
       {agentModal.open && (
-        <AgentModal agent={agentModal.agent} teams={teams}
+        <AgentModal agent={agentModal.agent} projects={projects}
           onClose={() => setAgentModal({ open: false })} onSaved={fetchAll} />
       )}
     </div>

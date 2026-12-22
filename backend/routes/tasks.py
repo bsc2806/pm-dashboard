@@ -15,7 +15,7 @@ VALID_PRIORITIES = ["low", "medium", "high", "urgent"]
 class TaskCreate(BaseModel):
     title: str
     description: str = ""
-    team_id: Optional[int] = None
+    project_id: Optional[int] = None
     agent_id: Optional[int] = None
     priority: str = "medium"
     status: str = "backlog"
@@ -24,7 +24,7 @@ class TaskCreate(BaseModel):
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
-    team_id: Optional[int] = None
+    project_id: Optional[int] = None
     agent_id: Optional[int] = None
     status: Optional[str] = None
     priority: Optional[str] = None
@@ -45,9 +45,9 @@ class TaskResponse(BaseModel):
     id: int
     title: str
     description: str
-    team_id: Optional[int]
-    team_name: Optional[str]
-    team_color: Optional[str]
+    project_id: Optional[int]
+    project_name: Optional[str]
+    project_color: Optional[str]
     agent_id: Optional[int]
     agent_name: Optional[str]
     agent_avatar: Optional[str]
@@ -67,9 +67,9 @@ def to_response(task: models.Task) -> TaskResponse:
         id=task.id,
         title=task.title,
         description=task.description,
-        team_id=task.team_id,
-        team_name=task.team.name if task.team else None,
-        team_color=task.team.color if task.team else None,
+        project_id=task.project_id,
+        project_name=task.project.name if task.project else None,
+        project_color=task.project.color if task.project else None,
         agent_id=task.agent_id,
         agent_name=task.agent.name if task.agent else None,
         agent_avatar=task.agent.avatar if task.agent else None,
@@ -84,14 +84,14 @@ def to_response(task: models.Task) -> TaskResponse:
 
 @router.get("", response_model=list[TaskResponse])
 def list_tasks(
-    team_id: Optional[int] = None,
+    project_id: Optional[int] = None,
     agent_id: Optional[int] = None,
     status: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     q = db.query(models.Task)
-    if team_id:
-        q = q.filter(models.Task.team_id == team_id)
+    if project_id:
+        q = q.filter(models.Task.project_id == project_id)
     if agent_id:
         q = q.filter(models.Task.agent_id == agent_id)
     if status:
